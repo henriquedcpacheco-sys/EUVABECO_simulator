@@ -190,15 +190,15 @@ with app.setup:
         dict(value="early", n=1, title="Modeling early dynamics", caption="1 March – 31 December 2020, fixed period", icon=ICONS["activity"]),
         dict(value="partial", n=2, title="Modeling partial early dynamics", caption="Choose the time period", icon=ICONS["waypoints"]),
         dict(value="scenarios", n=3, title="Transmission scenarios", caption="Extra lockdown or later school reopening, in 2020 or in 2020 – 2021 with vaccination", icon=ICONS["flask-conical"]),
-        dict(value="vaccination", n=4, title="Model with vaccination", caption="Models 3a and 3b, 1 March 2020 – 31 December 2021", icon=ICONS["syringe"]),
+        dict(value="vaccination", n=4, title="Model with vaccination", caption="Models 4a and 4b, 1 March 2020 – 31 December 2021", icon=ICONS["syringe"]),
     ]
 
     # Mode 4: the age-stratified models with vaccination, fitted over 2020-2021
     VAX_COLOR = "#ef5b5b"            # start of vaccination (27/12/2020)
     VAX_STEPS = 10                   # RK4 steps per day in the scenarios with vaccination
     VAX_MODELS = {
-        "age_nocorr_vac": ("Model 3a — age-stratified ψ", "Model 3a", "Without testing-volume coupling"),
-        "age_point_vac": ("Model 3b — age-stratified ψ", "Model 3b", "With testing-volume coupling"),
+        "age_nocorr_vac": ("Model 4a — age-stratified ψ", "Model 4a", "Without testing-volume coupling"),
+        "age_point_vac": ("Model 4b — age-stratified ψ", "Model 4b", "With testing-volume coupling"),
     }
     VAX_MODEL_BY_LABEL = {model_label(v[0], v[2]): k for k, v in VAX_MODELS.items()}
     VAX_PARAM_TEXT = {
@@ -459,7 +459,7 @@ def run_scenario(model: str, scn: tuple | None, fixed: tuple = ()) -> dict:
 
 
 # -------------------------------------------------------------------------
-# Models 3a and 3b with vaccination (1 March 2020 - 31 December 2021): the
+# Models 4a and 4b (Models 3a and 3b with vaccination, 1 March 2020 - 31 December 2021): the
 # same equations plus the vaccinated susceptibles S_V (Tese/D2/d2_rhs_vax.m).
 # Integrated one day at a time, with that day's beta, psi, v, phi_h and phi_c
 # held constant within the day (RK4, VAX_STEPS steps per day).
@@ -1502,7 +1502,7 @@ def _(
 @app.function
 def scenario_title(model: str, scn: tuple | None, fixed: tuple = ()) -> str:
     short = {"sim_m1": "Model 1", "sim_m2": "Model 2", "age_nocorr": "Model 3a", "age_point": "Model 3b",
-             "age_nocorr_vac": "Model 3a with vaccination", "age_point_vac": "Model 3b with vaccination"}[model]
+             "age_nocorr_vac": "Model 4a", "age_point_vac": "Model 4b"}[model]
     if scn is None:
         title = f"{short} · Baseline"
     elif scn[0] == "lockdown":
@@ -1567,7 +1567,7 @@ def _():
 
 @app.cell(hide_code=True)
 def _(SCN_MODELS_BY_HORIZON, scn_horizon):
-    # The models of the chosen period: Models 1, 2, 3a, 3b for 2020; 3a and 3b with vaccination for 2020-2021
+    # The models of the chosen period: Models 1, 2, 3a, 3b for 2020; 4a and 4b (with vaccination) for 2020-2021
     scn_model = mo.ui.tabs({k: "" for k in SCN_MODELS_BY_HORIZON[scn_horizon.value]}, orientation="vertical")
     return (scn_model,)
 
@@ -1711,7 +1711,7 @@ def _(
             _extra = '<p class="small">The fitted model as it is, with no counterfactual change.</p>'
         _hor = field(f"{scn_horizon}", "Scenarios for",
                      "2020: Models 1, 2, 3a and 3b, fitted to 1 March – 31 December 2020. "
-                     "2020 – 2021: Models 3a and 3b with vaccination, fitted to 1 March 2020 – 31 December 2021.")
+                     "2020 – 2021: Models 4a and 4b (Models 3a and 3b with vaccination), fitted to 1 March 2020 – 31 December 2021.")
         _kind = _hor + field(f"{scn_kind}", "Type of scenario",
                              "Retrospective: what if 2020 had gone differently. Prospective: what comes after the data.")
         if _vi:
@@ -2049,7 +2049,7 @@ def _(mode, vax_method, vax_model, vax_run):
     if mode == "vaccination":
         _hint = ("Vaccination acts on each age group separately, so only the age-stratified models are extended. "
                  "The two differ in how the hospitalisation probability ψ is constructed.")
-        _mhint = "Bayesian inference (MCMC) is available for Model 3b."
+        _mhint = "Bayesian inference (MCMC) is available for Model 4b."
         _body = (f'<div class="stack">{field(f"{vax_model}", "Model", _hint)}{field(f"{vax_method}", "Fitting method", _mhint)}'
                  f'<div class="run-wrap">{vax_run}</div></div>')
         _out = page(mode, card(_body, "Set up the fit", "1 March 2020 – 31 December 2021. Choose a model.",
@@ -2111,7 +2111,7 @@ def _(
               <li>In each age group, ψ is multiplied by f<sub>a</sub>(t), from the share of that group's cases that are vaccinated.</li></ul></div></div>
           <div class="formula">{f1}</div><div class="formula">{f2}</div>
           <p class="small">V<sub>a</sub>(t): coverage of age group a; P<sub>a</sub>(t): its share of the day's cases;
-          Ch(t) = 1 in Model 3a. β changes at the nine changepoints below, and the ward and ICU fatality probabilities
+          Ch(t) = 1 in Model 4a. β changes at the nine changepoints below, and the ward and ICU fatality probabilities
           take separate values up to 31/12/2020, in January–February 2021 and from 01/03/2021.</p></div></details>"""
 
     def _data_tab():
@@ -2178,7 +2178,7 @@ def _(
                                  "31/12/2020, 01/01–28/02/2021, from 01/03/2021"),
                     ("E₀", "Initial exposed individuals"),
                     ("ψ_base", "Hospitalisation probability of the 0-49 age group (other groups: x2, x4, x8)"),
-                    ("F_test", "Model 3b only: testing decay of the hospitalisation probability")]
+                    ("F_test", "Model 4b only: testing decay of the hospitalisation probability")]
         est = table(cols, [dict(p=p, m=m) for p, m in est_list], dense=True)
         return f"""<div class="stack">
           <p class="lede">The fixed parameters are those of the 2020 models; vaccination adds fixed protections from the
@@ -2449,12 +2449,12 @@ def _(
         out = _vax_explainer(False)
         if model is None:
             out += empty_state("arrow-left", "Pick a model",
-                               "Choose Model 3a or Model 3b, then press <strong>Run model fitting</strong>. The table below "
+                               "Choose Model 4a or Model 4b, then press <strong>Run model fitting</strong>. The table below "
                                "compares the Error J of the two models.") + _glance()
-        elif method == "bayes" and model != "age_point_vac":     # the MCMC was run for Model 3b only
-            out += empty_state("info", "Bayesian inference is available for Model 3b",
-                               "Choose Model 3b for the Bayesian posterior, or <strong>Nonlinear least squares</strong> for "
-                               "Model 3a.") + _glance()
+        elif method == "bayes" and model != "age_point_vac":     # the MCMC was run for Model 4b only
+            out += empty_state("info", "Bayesian inference is available for Model 4b",
+                               "Choose Model 4b for the Bayesian posterior, or <strong>Nonlinear least squares</strong> for "
+                               "Model 4a.") + _glance()
         elif ran != (model, method):
             out += empty_state("play", "Ready to run", "Press <strong>Run model fitting</strong> to see the fitted result. "
                                "The table below compares the Error J of the two models.") + _glance()
