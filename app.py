@@ -490,7 +490,7 @@ def simulate_vax(model: str, beta_day: list, fixed: dict | None = None) -> dict:
     fx = {**FIXED_DEFAULTS, **(fixed or {})}
     SIG, GC, GI, ALPHA = 1 / fx["latent"], 1 / fx["pre_conf"], 1 / fx["post_conf"], 1 / fx["home"]
     GH, GICU, PHIQ, N = 1 / fx["ward"], 1 / fx["icu"], fx["phi_q"], fx["N"]
-    p_inf, th = d["p_inf"], md["theta"]
+    p_day, th = d["p_inf"], md["theta"]          # protection against infection of S_V on each day
     psi, ph, pc, v = md["psi"], md["phi_h_day"], md["phi_c_day"], d["vaccinated_per_day"]
     n = len(beta_day)
     f0 = (1 / GC) / (1 / GC + 1 / GI)
@@ -501,7 +501,7 @@ def simulate_vax(model: str, beta_day: list, fixed: dict | None = None) -> dict:
     out[0] = y
     h = 1 / VAX_STEPS
 
-    def rhs(y, b, p, vr, phh, phc):
+    def rhs(y, b, p, vr, phh, phc, p_inf):
         S, E, Iuc, Ic, Ti, H, U, R, D, C, SV = y
         lam = b * (Iuc + Ic) / (S + E + Iuc + Ic + Ti + H + U + R + D + SV)
         vac = vr * S / (S + E + R)
@@ -520,7 +520,7 @@ def simulate_vax(model: str, beta_day: list, fixed: dict | None = None) -> dict:
         ])
 
     for day in range(n - 1):
-        a = (beta_day[day], psi[day], v[day], ph[day], pc[day])
+        a = (beta_day[day], psi[day], v[day], ph[day], pc[day], p_day[day])
         for _ in range(VAX_STEPS):
             k1 = rhs(y, *a)
             k2 = rhs(y + 0.5 * h * k1, *a)
@@ -533,7 +533,7 @@ def simulate_vax(model: str, beta_day: list, fixed: dict | None = None) -> dict:
         "ward": out[:, 5].tolist(),
         "icu": out[:, 6].tolist(),
         "deaths": np.maximum(np.diff(out[:, 8], prepend=0.0), 0).tolist(),
-        "Rt": (np.asarray(beta_day) * (1 / GC + 1 / GI) * (out[:, 0] + (1 - p_inf) * out[:, 10]) / N).tolist(),
+        "Rt": (np.asarray(beta_day) * (1 / GC + 1 / GI) * (out[:, 0] + (1 - np.asarray(p_day[:n])) * out[:, 10]) / N).tolist(),
     }
 
 
@@ -2091,8 +2091,8 @@ def _(
         return time_panel(vax_times, layers, _start, _end, title, cp_dates=vax_cps, vax=_vax, **kw)
 
     def _vax_explainer(is_open):
-        f1 = mo.md(r"$$\frac{dS_V}{dt} = -(1-p)\,\beta\,\frac{S_V\,(I_{uc}+I_c)}{N} + v(t)\,\frac{S}{S+E+R}$$").text
-        f2 = mo.md(r"$$f_a(t) = 1 - q\,\frac{V_a(t)\,(1-p)}{1-p\,V_a(t)}, \qquad "
+        f1 = mo.md(r"$$\frac{dS_V}{dt} = -(1-p(t))\,\beta\,\frac{S_V\,(I_{uc}+I_c)}{N} + v(t)\,\frac{S}{S+E+R}$$").text
+        f2 = mo.md(r"$$f_a(t) = 1 - q_a(t)\,\frac{V_a(t)\,(1-p_a(t))}{1-p_a(t)\,V_a(t)}, \qquad "
                    r"\psi(t) = Ch(t)\sum_a P_a(t)\,\psi_a\,f_a(t)$$").text
         return f"""<details class="exp" {"open" if is_open else ""}>
           <summary><span class="ic">{icon("syringe")}</span>Vaccination: new data and model structure<span class="chev">{icon("chevron-down")}</span></summary>
@@ -2105,9 +2105,9 @@ def _(
             <div><h4>New model structure</h4><ul>
               <li>A compartment S<sub>V</sub> of vaccinated susceptibles. People completing vaccination are taken from S, E and R
               in proportion to their size; only those leaving S change state.</li>
-              <li>Vaccinated people are infected {1 - _vc["p"]:.2f} times as often as unvaccinated people (p = {_vc["p"]})
-              and hospitalised {1 - _vc["h"]:.2f} times as often (h = {_vc["h"]}), so an infected vaccinated person is
-              hospitalised {1 - _vc["q"]:.3f} times as often as an infected unvaccinated one (q = {_vc["q"]:.3f}).</li>
+              <li>Vaccinated people are protected against infection (p) and against hospitalisation (h). Both protections
+              decrease with the time since vaccination, so p(t) and, in each age group, p<sub>a</sub>(t) and q<sub>a</sub>(t),
+              the protection against hospitalisation once infected, are averages over the people already vaccinated.</li>
               <li>In each age group, ψ is multiplied by f<sub>a</sub>(t), from the share of that group's cases that are vaccinated.</li></ul></div></div>
           <div class="formula">{f1}</div><div class="formula">{f2}</div>
           <p class="small">V<sub>a</sub>(t): coverage of age group a; P<sub>a</sub>(t): its share of the day's cases;
@@ -2146,9 +2146,9 @@ def _(
                 "This gives 10 periods with their own β.")}
           {_vax_explainer(True)}
           <p class="small" style="font-size:13px"><strong>Data sources:</strong> daily confirmed cases, deaths, ward/ICU occupancy,
-          the age breakdown of confirmed cases, people fully vaccinated and, in 2021, samples tested come from DSSG Portugal's
-          <a href="https://github.com/dssg-pt/covid19pt-data">covid19pt-data</a> project. Testing volume in 2020 comes from
-          <a href="https://github.com/owid/covid-19-data">Our World in Data</a>; the 2021 samples are rescaled to the same units.
+          the age breakdown of confirmed cases and people fully vaccinated come from DSSG Portugal's
+          <a href="https://github.com/dssg-pt/covid19pt-data">covid19pt-data</a> project. Testing volume comes from
+          <a href="https://github.com/owid/covid-19-data">Our World in Data</a>.
           Vaccination plan: <a href="https://doi.org/10.1038/s41467-021-23938-8">Viana et al. (2021)</a>.</p></div>"""
 
     def _params_tab(model):
@@ -2158,12 +2158,19 @@ def _(
         fixed += ('<ol class="refs">' + "".join(f'<li>{text} <a href="{url}" target="_blank" rel="noreferrer">{url[16:]}</a></li>'
                                                 for text, url in FIXED_REFS) + "</ol>")
         vac = table(cols, [
-            dict(p=f"p = {_vc['p']}", m='Protection against infection: a vaccinated person is infected 0.14 times as often '
-                 '(<a href="https://doi.org/10.1080/23744235.2021.1982144" target="_blank" rel="noreferrer">Björk et al., 2021</a>)'),
-            dict(p=f"h = {_vc['h']}", m='Total protection against hospitalisation: a vaccinated person is hospitalised 0.05 times '
-                 'as often (<a href="https://doi.org/10.2807/1560-7917.ES.2021.26.38.2100833" target="_blank" '
-                 'rel="noreferrer">Nunes et al., 2021</a>)'),
-            dict(p=f"q = {_vc['q']:.3f}", m="Protection against hospitalisation once infected: (1 − h) = (1 − p)(1 − q)"),
+            dict(p=f"p = {_vc['p']} → {_vc['p_late']}", m=f"Protection against infection: {_vc['p']} in the first "
+                 f"{_vc['d1']} days after vaccination "
+                 '(<a href="https://doi.org/10.1080/23744235.2021.1982144" target="_blank" rel="noreferrer">Björk et al., 2021</a>), '
+                 f"falling linearly to {_vc['p_late']} at {_vc['d2']} days, then constant "
+                 '(<a href="https://doi.org/10.1016/S0140-6736(22)00152-0" target="_blank" rel="noreferrer">Feikin et al., 2022</a>)'),
+            dict(p=f"h = {_vc['h']} → {_vc['h_late']}", m=f"Total protection against hospitalisation: {_vc['h']} in the first "
+                 f"{_vc['d1']} days "
+                 '(<a href="https://doi.org/10.2807/1560-7917.ES.2021.26.38.2100833" target="_blank" rel="noreferrer">Nunes et al., 2021</a>), '
+                 f"falling linearly to {_vc['h_late']} at {_vc['d2']} days, then constant "
+                 '(<a href="https://doi.org/10.1016/S0140-6736(22)00152-0" target="_blank" rel="noreferrer">Feikin et al., 2022</a>)'),
+            dict(p=f"q = {_vc['q']:.3f} → {_vc['q_late']:.3f}", m="Protection against hospitalisation once infected: (1 − h) = (1 − p)(1 − q)"),
+            dict(p="p(t), p_a(t), q_a(t)", m="Averages over the people already vaccinated, each weighted by the number completing "
+                 "vaccination on each day: over all ages for the infection of S_V, by age group for f_a(t)"),
         ], dense=True)
         est_list = [("β₁ … β₁₀", "Transmission rate, one value per period between changepoints"),
                     ("θ", "Probability that a ward patient is admitted to ICU"),
@@ -2174,7 +2181,7 @@ def _(
                     ("F_test", "Model 3b only: testing decay of the hospitalisation probability")]
         est = table(cols, [dict(p=p, m=m) for p, m in est_list], dense=True)
         return f"""<div class="stack">
-          <p class="lede">The fixed parameters are those of the 2020 models; vaccination adds three fixed values from the
+          <p class="lede">The fixed parameters are those of the 2020 models; vaccination adds fixed protections from the
           literature. The exact list of estimated values for the model you run is in its <strong>Parameters</strong> view.</p>
           <div class="cols2">{card(fixed, f'{icon("lock")}Fixed')}{card(est, f'{icon("search-check")}Estimated from the data')}</div>
           {card(vac, f'{icon("syringe")}Vaccine (fixed)')}</div>"""
@@ -2407,10 +2414,10 @@ def _(
             body = hist_legend + panel_grid([chart_card(chart(f, 200)) for f in hist_figs], cols=4)
         elif view == "Rₜ":
             body = (card(chart(rt_fig, 300), "Effective reproduction number",
-                         "Rₜ = β(t)(1/γ_C + 1/γ_I) · (S(t) + (1 − p) S_V(t))/N. Vaccinated susceptibles count with weight "
-                         "(1 − p). Rₜ > 1: the epidemic grows. Rₜ < 1: the epidemic shrinks.")
+                         "Rₜ = β(t)(1/γ_C + 1/γ_I) · (S(t) + (1 − p(t)) S_V(t))/N. Vaccinated susceptibles count with weight "
+                         "(1 − p(t)). Rₜ > 1: the epidemic grows. Rₜ < 1: the epidemic shrinks.")
                     + card(chart(share_fig, 260), "Share of the population still susceptible",
-                           "(S(t) + (1 − p) S_V(t))/N. Within a period of constant β, Rₜ falls with it, as infection and "
+                           "(S(t) + (1 − p(t)) S_V(t))/N. Within a period of constant β, Rₜ falls with it, as infection and "
                            "vaccination remove people from S."))
         elif view == "Hospitalisation probability":
             pt = table([("day", "Day"), ("novac", "Without vaccination", "r"), ("vac", "With vaccination", "r"),
